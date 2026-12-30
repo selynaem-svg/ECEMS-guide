@@ -108,6 +108,14 @@ html[data-theme="dark"] .doc-body h3.group-head{color:var(--ink)}
 .doc-body .plain-line.ped-line,.doc-body .ped-item{border-left:3px solid #a02b93;padding:2px 0 2px 10px;background:rgba(160,43,147,.055);border-radius:4px}
 html[data-theme="dark"] .doc-body .plain-line.ped-line,html[data-theme="dark"] .doc-body .ped-item{background:rgba(200,100,190,.10)}
 .doc-body .plain{white-space:normal;margin:8px 0;line-height:1.55}
+.doc-body .plain-lines.diff-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 24px}
+.doc-body .or-sep{display:flex;align-items:center;gap:10px;margin:14px 0;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.6px}
+.doc-body .or-sep::before,.doc-body .or-sep::after{content:"";height:1px;background:var(--line);flex:1}
+.doc-body .alert-line{margin:12px 0;padding:9px 12px;border-radius:8px;background:var(--pearl-bg);border-left:4px solid var(--pearl-line);color:var(--pearl-ink);font-weight:700;line-height:1.5}
+.doc-body .ref-lines{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:4px 12px;margin:10px 0}
+.doc-body .ref-line{padding:7px 0;border-bottom:1px solid var(--line);line-height:1.5;font-size:13px}
+.doc-body .ref-line:last-child{border-bottom:0}
+.doc-body .ref-sep{color:var(--muted)}
 .doc-body .tbl{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.45;margin:10px 0;white-space:pre;tab-size:4}
 .pearl{background:var(--pearl-bg);border-left:4px solid var(--pearl-line);color:var(--pearl-ink);padding:9px 12px;border-radius:8px;margin:11px 0;font-size:13.5px;line-height:1.5;break-inside:avoid;page-break-inside:avoid}
 .pearl b{letter-spacing:.4px}
@@ -231,6 +239,8 @@ html[data-theme="dark"] .ans-line.ped{background:rgba(34,166,196,.09)}
   .doc-body ul{padding-left:22px}
   .doc-body li{margin:7px 0}
   .doc-body .plain{font-size:15.5px;line-height:1.6}
+  .doc-body .plain-lines.diff-list{grid-template-columns:1fr;gap:7px}
+  .doc-body .ref-line{font-size:14px;padding:8px 0}
   .doc-body .tbl{white-space:pre-wrap;overflow-x:visible;font-family:inherit;font-size:14px;line-height:1.55;padding:12px;word-break:break-word;overflow-wrap:anywhere;max-width:100%}
   .pearl{font-size:15px;line-height:1.55;padding:12px 14px;border-radius:10px;margin:12px 0}
   .warn{font-size:15px;padding:11px 14px}
@@ -562,7 +572,7 @@ function preprocessLines(text){
       const lt = L.trim();
       const structural = /^([•▪‣]\s+|\d+[\.\)]\s+|o\s+)/.test(lt) || HEAD_RE.test(lt);
       if(firstNon >= x0 - 1){
-        if(structural && firstNon < x0 + 4) break;
+        if(structural && (firstNon < x0 + 4 || (!/^[o•▪‣]\s+/.test(lt) && HEAD_RE.test(lt)))) break;
         if(/^[o•▪‣]\s+/.test(lt)) body += '\n' + lt.replace(/^[o•▪‣]\s+/,'');
         else body += ' ' + lt;
         continue;
@@ -736,13 +746,17 @@ function renderDoseCards(labels, split, hasAdult, hasPed, prefix){
 }
 
 function escWithBreaks(s){ return esc(s).replace(/[•▪‣]\s*/g,'<br>'); }
+function wideGapHtml(t){
+  const parts = String(t||'').split(/\s{2,}/).map(x=>x.trim()).filter(Boolean);
+  return parts.map(escWithBreaks).join(' <span class="ref-sep">·</span> ');
+}
 function leadInHtml(text){
   const t = String(text||'').trim();
   const m = t.match(/^([^:]{2,48}):(?:\s+|$)(.*)$/);
   if(m && !/[.!?]/.test(m[1]) && !/^https?$/i.test(m[1])){
-    return `<b>${esc(m[1])}:</b>${m[2] ? ' '+escWithBreaks(m[2]) : ''}`;
+    return `<b>${esc(m[1])}:</b>${m[2] ? ' '+wideGapHtml(m[2]) : ''}`;
   }
-  return escWithBreaks(t);
+  return wideGapHtml(t);
 }
 
 function renderDoseTableFromSplit(labels, split){
@@ -878,6 +892,15 @@ function renderContent(text){
   let block = null;          // {type:'plain'|'list'|'table', ...}
   let pendingPearls = [];
   let lastBulletIndent = null;
+  let inGroupHead = null;
+  let sectionTitle = '';
+  const isDoseText = (t)=> /\d+(?:\.\d+)?\s*(?:mg|mcg|g|kg|mL|mEq|units?|joules?|mcg\/min|mg\/min|mcg\/kg\/min|mg\/kg|mL\/kg|mg\/dL)\b/i.test(t) || /\d+\s*[-–]\s*\d+\s*(?:mcg|mg|g)\b/i.test(t);
+  const splitSubItems = (t)=> String(t||'').split(/\s{2,}o\s+/i).map(x=>x.trim()).filter(Boolean);
+  const cleanRefLine = (line)=>{
+    const cells = line.trim().split(/\s{2,}/).map(x=>x.trim()).filter(Boolean);
+    if(cells.length > 1) return cells.map(esc).join('<span class="ref-sep"> · </span>');
+    return esc(line.trim().replace(/\s+/g,' '));
+  };
 
   const pearlHtml = (body)=>{ const ls = String(body||'').split('\n').map(x=>x.replace(/[•▪‣]\s*/g,'').trim()).filter(Boolean); return `<div class="pearl"><b>PEARL</b> — ${ls.map(esc).join('<br>')}</div>`; };
   const emitPending = ()=>{ while(pendingPearls.length) html += pearlHtml(pendingPearls.shift().body); };
@@ -890,14 +913,15 @@ function renderContent(text){
   };
   const flushList = ()=>{
     if(block && block.type==='list'){
-      html += `<div class="plain-lines">${block.items.join('')}</div>`;
+      const cls = sectionTitle === 'DIFFERENTIAL IMPRESSIONS' ? ' plain-lines diff-list' : ' plain-lines';
+      html += `<div class="${cls.trim()}">${block.items.join('')}</div>`;
       block = null; emitPending();
     }
   };
   const flushTable = ()=>{
     if(block && block.type==='table'){
       html += block.special === 'tachy' ? renderTachyTable(block.lines) : renderDoseTable(block.header, block.lines);
-      block = null; emitPending();
+      block = null; inGroupHead = null; emitPending();
     }
   };
   const flushAll = ()=>{
@@ -921,6 +945,8 @@ function renderContent(text){
       i++; continue;
     }
     const raw = tok.raw, s = tok.s, indent = tok.indent;
+    const cleanLine = stripMarks(s).replace(/^[•▪‣]\s*/,'').replace(/\s+/g,' ').trim();
+    if(/^(?:(?:[A-Z]{1,2})\s+)*[•▪‣]?\s*(?:Theory and Operational Guidelines?|General Guidelines?)$/i.test(cleanLine) || /^o$/i.test(cleanLine)){ i++; continue; }
 
     if(block && block.type === 'table'){
       if(tableTerminates(tok, block)){
@@ -964,20 +990,54 @@ function renderContent(text){
         linesBlock.push(t.raw.replace(/\s+$/,''));
         i++;
       }
-      html += `<pre class="tbl">${esc(linesBlock.join('\n').replace(/[•▪‣]\s*/g,''))}</pre>`;
+      const cleaned = linesBlock.map(l=>l.replace(/[•▪‣]\s*/g,''));
+      html += `<div class="ref-lines">${cleaned.map(l=>`<div class="ref-line">${cleanRefLine(l)}</div>`).join('')}</div>`;
       emitPending();
       continue;
     }
 
     if(isHeadingLine(s)){
       flushAll();
-      html += `<h3>${esc(s.replace(/:$/,''))}</h3>`;
+      const headingText = s.replace(/:$/,'');
+      sectionTitle = headingText.toUpperCase();
+      inGroupHead = null;
+      html += `<h3>${esc(headingText)}</h3>`;
       i++; continue;
     }
 
     // bullets
     if(/^[•▪‣]/.test(s)){
       const labelText = s.replace(/^[•▪‣]\s*/,'').trim();
+      if(inGroupHead && isDoseText(labelText)){
+        let k = i;
+        const options = [];
+        while(k < toks.length){
+          const tk = toks[k];
+          if(tk.t !== 'line') break;
+          const ts = tk.s;
+          if(/^[•▪‣]/.test(ts)){
+            const txt = ts.replace(/^[•▪‣]\s*/,'').trim();
+            if(!isDoseText(txt)) break;
+            options.push([(hasPedMark(tk) ? MARK_P : '') + txt]);
+            k++; continue;
+          }
+          if(/^o\s+/.test(ts) || /^\d+[\.\)]\s+/.test(ts)) break;
+          if(parseTableHeader(tk.raw) || isTachyHeader(ts) || isHeadingLine(ts)) break;
+          if(!options.length) break;
+          if(hasPedMark(tk) || /^Pediatric\b/i.test(ts) || /^[a-z]/.test(ts)){
+            options[options.length-1].push((hasPedMark(tk) || /^Pediatric\b/i.test(ts) ? MARK_P : '') + ts);
+            k++; continue;
+          }
+          break;
+        }
+        if(options.length){
+          flushAll();
+          const labels = options.length === 1 ? ['Primary Option'] : options.map((_,idx)=>'Option '+(idx+1));
+          const split = options.map(lines=>splitAdultPed(lines));
+          html += renderDoseTableFromSplit(labels, split);
+          i = k; continue;
+        }
+      }
       const genericLabel = /^(Theory and Operational Guidelines?|General Guidelines?|Diabetic Emergencies Guideline|Consult\b.*)$/i.test(labelText);
       let j = i + 1;
       while(j < toks.length && toks[j].t === 'blank') j++;
@@ -988,7 +1048,8 @@ function renderContent(text){
         const endsColon = /:$/.test(labelText);
         if(nxtHdr && !labelHasDose){
           flushAll();
-          html += `<h3 class="group-head">${esc(labelText.replace(/:$/,''))}</h3>`;
+          inGroupHead = labelText.replace(/:$/,'');
+          html += `<h3 class="group-head">${esc(inGroupHead)}</h3>`;
           i++; continue;
         }
         const nextPed = /^Pediatric\b/i.test(nxt.s);
@@ -1010,7 +1071,8 @@ function renderContent(text){
           }
           if(groupLines.length){
             flushAll();
-            html += `<h3 class="group-head">${esc(labelText.replace(/:$/,''))}</h3>`;
+            inGroupHead = labelText.replace(/:$/,'');
+            html += `<h3 class="group-head">${esc(inGroupHead)}</h3>`;
             const split = splitAdultPed(groupLines);
             html += renderDoseTableFromSplit(['Primary Option'], [split]);
             i = k; continue;
@@ -1021,9 +1083,11 @@ function renderContent(text){
       if(!block) block = {type:'list', items:[]};
       lastBulletIndent = indent;
       const parts = s.split(/[•▪‣]/).map(x=>x.trim()).filter(Boolean);
-      for(const p of parts){
+      for(const part of parts){
         const cls = hasPedMark(tok) ? ' ped-line' : '';
-        block.items.push(`<div class="plain-line${cls}">${leadInHtml(p)}</div>`);
+        for(const p of splitSubItems(part)){
+          block.items.push(`<div class="plain-line${cls}">${leadInHtml(p)}</div>`);
+        }
       }
       i++; continue;
     }
@@ -1032,7 +1096,9 @@ function renderContent(text){
       if(!block) block = {type:'list', items:[]};
       lastBulletIndent = indent;
       const cls = hasPedMark(tok) ? ' ped-line' : '';
-      block.items.push(`<div class="plain-line${cls}">${leadInHtml(s.replace(/^o\s+/,''))}</div>`);
+      for(const p of splitSubItems(s.replace(/^o\s+/,''))){
+        block.items.push(`<div class="plain-line${cls}">${leadInHtml(p)}</div>`);
+      }
       i++; continue;
     }
     const nm = s.match(/^(\d+)[\.\)]\s+(.*)$/);
@@ -1059,6 +1125,22 @@ function renderContent(text){
     }
 
     // plain line
+    if(/^Or$/i.test(s)){
+      flushAll();
+      html += `<div class="or-sep"><b>Or</b></div>`;
+      i++; continue;
+    }
+    if(/^(Symptomatic|Asymptomatic|STEMI|Paramedic Interpretation|Sepsis 3\.1 \| qSofa \+ etCO2|modified qSofa \+ etCO2|If .{3,65})$/i.test(s) && !/[.:]$/.test(s)){
+      flushAll();
+      inGroupHead = s;
+      html += `<h3 class="group-head">${esc(s)}</h3>`;
+      i++; continue;
+    }
+    if(/^(Any|All) Boxes Checked\b/i.test(s)){
+      flushAll();
+      html += `<div class="alert-line">${leadInHtml(s)}</div>`;
+      i++; continue;
+    }
     if(block && block.type === 'list' && block.items.length && /^[a-z]/.test(s)){
       const last = block.items.length - 1;
       block.items[last] = block.items[last].replace(/<\/div>$/, ' '+esc(s)+'</div>');
