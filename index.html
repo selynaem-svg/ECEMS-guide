@@ -99,10 +99,12 @@ a{color:inherit;text-decoration:none}
 .doc-body h3{font-size:14px;letter-spacing:.6px;text-transform:uppercase;color:var(--brand2);margin:20px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--line)}
 html[data-theme="dark"] .doc-body h3{color:var(--accent)}
 .doc-body h3:first-child{margin-top:0}
+.doc-body h3.group-head{text-transform:none;letter-spacing:.1px;font-size:16px;color:var(--ink);border-bottom:1px solid var(--line);margin:22px 0 8px;padding-bottom:6px}
+html[data-theme="dark"] .doc-body h3.group-head{color:var(--ink)}
 .doc-body ul{margin:6px 0 10px;padding-left:20px}
 .doc-body li{margin:4px 0}
-.doc-body li.sub{list-style:circle;margin-left:18px;color:var(--muted)}
-.doc-body .plain{white-space:pre-wrap;margin:8px 0;line-height:1.55}
+.doc-body li.sub{list-style:disc;margin-left:0;color:var(--ink)}
+.doc-body .plain{white-space:normal;margin:8px 0;line-height:1.55}
 .doc-body .tbl{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.45;margin:10px 0;white-space:pre;tab-size:4}
 .pearl{background:var(--pearl-bg);border-left:4px solid var(--pearl-line);color:var(--pearl-ink);padding:9px 12px;border-radius:8px;margin:11px 0;font-size:13.5px;line-height:1.5;break-inside:avoid;page-break-inside:avoid}
 .pearl b{letter-spacing:.4px}
@@ -118,7 +120,7 @@ html[data-theme="dark"] .doc-body table.dose-table tr.ped-row td,html[data-theme
 .doc-body table.dose-table ul.cell-list li{margin:2px 0}
 .doc-body table.dose-table .none{color:var(--muted)}
 .doc-body h4.table-subhead{font-size:12.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--accent);margin:14px 0 0}
-.doc-body li.ped-item{color:var(--ink);font-size:13px;margin-left:4px}
+.doc-body li.ped-item{color:var(--ink);font-size:13px;margin-left:0}
 .doc-body li.ped-item::marker{color:var(--accent)}
 .warn{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:9px 12px;border-radius:8px;margin:9px 0;font-size:13.5px}
 .disclaimer{margin-top:16px;font-size:11.5px;color:var(--muted);line-height:1.5;border-top:1px solid var(--line);padding-top:12px}
@@ -222,6 +224,7 @@ html[data-theme="dark"] .ans-line.ped{background:rgba(34,166,196,.09)}
   .hero p{font-size:14px}
   .doc-body{padding:14px 14px 20px;font-size:16px;line-height:1.55}
   .doc-body h3{font-size:13.5px;margin:22px 0 9px}
+  .doc-body h3.group-head{font-size:16px;margin:24px 0 9px}
   .doc-body ul{padding-left:22px}
   .doc-body li{margin:7px 0}
   .doc-body .plain{font-size:15.5px;line-height:1.6}
@@ -544,8 +547,9 @@ function preprocessLines(text){
       if(L.length > x0 && L.slice(x0).trim()){
         const left = L.slice(0, x0);
         const gap = left.length - left.trimEnd().length;
-        if(gap >= 2){
-          if(left.trim() && !/^\d+$/.test(left.trim())) preLines.push(left.trimEnd());
+        const leftTrim = left.trim();
+        if(gap >= 2 && leftTrim && !/^\d+$/.test(leftTrim) && !/^[•▪‣]$/.test(leftTrim)){
+          preLines.push(left.trimEnd());
           body += ' ' + L.slice(x0).trim();
           continue;
         }
@@ -699,6 +703,36 @@ function renderDoseCards(labels, split, hasAdult, hasPed, prefix){
   return h;
 }
 
+function leadInHtml(text){
+  const t = String(text||'').trim();
+  const m = t.match(/^([^:]{2,48}):(?:\s+|$)(.*)$/);
+  if(m && !/[.!?]/.test(m[1]) && !/^https?$/i.test(m[1])){
+    return `<b>${esc(m[1])}:</b>${m[2] ? ' '+esc(m[2]) : ''}`;
+  }
+  return esc(t);
+}
+
+function renderDoseTableFromSplit(labels, split){
+  const hasAdult = split.some(s=>s.adult.length);
+  const hasPed = split.some(s=>s.ped.length);
+  let h = '<div class="table-wrap"><table class="dose-table"><thead><tr><th class="rowlab"></th>';
+  for(const lab of labels) h += `<th>${esc(lab)}</th>`;
+  h += '</tr></thead><tbody>';
+  if(hasAdult || !hasPed){
+    h += '<tr><th class="rowlab">Adult</th>';
+    for(const s of split) h += `<td>${renderCellLines(s.adult)}</td>`;
+    h += '</tr>';
+  }
+  if(hasPed){
+    h += '<tr class="ped-row"><th class="rowlab">Pediatric</th>';
+    for(const s of split) h += `<td>${renderCellLines(s.ped)}</td>`;
+    h += '</tr>';
+  }
+  h += '</tbody></table></div>';
+  h += renderDoseCards(labels, split, hasAdult, hasPed, '');
+  return h;
+}
+
 function renderDoseTable(headerMatches, bodyTokens){
   const starts = headerMatches.map(h=>h.start);
   const labels = headerMatches.map(h=>h.label);
@@ -723,24 +757,7 @@ function renderDoseTable(headerMatches, bodyTokens){
     for(let k=0;k<n;k++) if(perCol[k].length) cellLines[k].push(perCol[k].join(' '));
   }
   const split = cellLines.map(s=>splitAdultPed(s));
-  const hasAdult = split.some(s=>s.adult.length);
-  const hasPed = split.some(s=>s.ped.length);
-  let h = '<div class="table-wrap"><table class="dose-table"><thead><tr><th class="rowlab"></th>';
-  for(const lab of labels) h += `<th>${esc(lab)}</th>`;
-  h += '</tr></thead><tbody>';
-  if(hasAdult || !hasPed){
-    h += '<tr><th class="rowlab">Adult</th>';
-    for(const s of split) h += `<td>${renderCellLines(s.adult)}</td>`;
-    h += '</tr>';
-  }
-  if(hasPed){
-    h += '<tr class="ped-row"><th class="rowlab">Pediatric</th>';
-    for(const s of split) h += `<td>${renderCellLines(s.ped)}</td>`;
-    h += '</tr>';
-  }
-  h += '</tbody></table></div>';
-  h += renderDoseCards(labels, split, hasAdult, hasPed, '');
-  return h;
+  return renderDoseTableFromSplit(labels, split);
 }
 
 function renderTachyTable(bodyTokens){
@@ -810,7 +827,8 @@ function renderContent(text){
   const emitPending = ()=>{ while(pendingPearls.length) html += pearlHtml(pendingPearls.shift().body); };
   const flushPlain = ()=>{
     if(block && block.type==='plain'){
-      html += `<div class="plain">${block.lines.join('\n')}</div>`;
+      const txt = block.lines.join(' ').replace(/\s+/g,' ').trim();
+      html += `<div class="plain">${leadInHtml(txt)}</div>`;
       block = null; emitPending();
     }
   };
@@ -903,18 +921,58 @@ function renderContent(text){
 
     // bullets
     if(/^[•▪‣]/.test(s)){
+      const labelText = s.replace(/^[•▪‣]\s*/,'').trim();
+      const genericLabel = /^(Theory and Operational Guidelines?|General Guidelines?|Diabetic Emergencies Guideline|Consult\b.*)$/i.test(labelText);
+      let j = i + 1;
+      while(j < toks.length && toks[j].t === 'blank') j++;
+      const nxt = toks[j];
+      if(nxt && nxt.t === 'line' && !genericLabel){
+        const nxtHdr = parseTableHeader(nxt.raw) || isTachyHeader(nxt.s);
+        const labelHasDose = /\d+(?:\.\d+)?\s*(?:mg|mcg|g|kg|mL|mEq|units?|joules?|IV|IO|IM|IN)\b/i.test(labelText) || /^Pediatric\b/i.test(labelText);
+        const endsColon = /:$/.test(labelText);
+        if(nxtHdr && !labelHasDose){
+          flushAll();
+          html += `<h3 class="group-head">${esc(labelText.replace(/:$/,''))}</h3>`;
+          i++; continue;
+        }
+        const nextPed = /^Pediatric\b/i.test(nxt.s);
+        const nxtLooksDose = /\d+(?:\.\d+)?\s*(?:mg|mcg|g|kg|mL|mEq|units?|joules?|IV|IO|IM|IN)\b/i.test(nxt.s) || nextPed;
+        const treatmentVerb = /^(Consult|Administer|Bilateral|Perform|Consider|If\b|For\b|Contact|Complete|Obtain|Assess|Transport|Apply|Provide|Place|Monitor|Repeat|Give)\b/i.test(labelText);
+        const allowPedGroup = !nextPed || (labelText.length <= 35 && !treatmentVerb);
+        if(nxtLooksDose && allowPedGroup && labelText.length <= 90 && (!labelHasDose || endsColon) && !/^Pediatric\b/i.test(labelText)){
+          let k = j;
+          const groupLines = [];
+          while(k < toks.length){
+            const tk = toks[k];
+            if(tk.t !== 'line') break;
+            const ts = tk.s;
+            if(/^[•▪‣]/.test(ts) || /^o\s+/.test(ts) || /^\d+[\.\)]\s+/.test(ts)) break;
+            if(parseTableHeader(tk.raw) || isTachyHeader(ts)) break;
+            if(isHeadingLine(ts)) break;
+            groupLines.push(ts);
+            k++;
+          }
+          if(groupLines.length){
+            flushAll();
+            html += `<h3 class="group-head">${esc(labelText.replace(/:$/,''))}</h3>`;
+            const split = splitAdultPed(groupLines);
+            html += renderDoseTableFromSplit(['Primary Option'], [split]);
+            i = k; continue;
+          }
+        }
+      }
       if(block && block.type !== 'list') flushAll();
       if(!block) block = {type:'list', items:[]};
       lastBulletIndent = indent;
       const parts = s.split(/[•▪‣]/).map(x=>x.trim()).filter(Boolean);
-      for(const p of parts) block.items.push(`<li>${esc(p)}</li>`);
+      for(const p of parts) block.items.push(`<li>${leadInHtml(p)}</li>`);
       i++; continue;
     }
     if(/^o\s+/.test(s)){
       if(block && block.type !== 'list') flushAll();
       if(!block) block = {type:'list', items:[]};
       lastBulletIndent = indent;
-      block.items.push(`<li class="sub">${esc(s.replace(/^o\s+/,''))}</li>`);
+      block.items.push(`<li>${leadInHtml(s.replace(/^o\s+/,''))}</li>`);
       i++; continue;
     }
     const nm = s.match(/^(\d+)[\.\)]\s+(.*)$/);
@@ -922,20 +980,25 @@ function renderContent(text){
       if(block && block.type !== 'list') flushAll();
       if(!block) block = {type:'list', items:[]};
       lastBulletIndent = indent;
-      block.items.push(`<li>${esc(nm[1])}. ${esc(nm[2])}</li>`);
+      block.items.push(`<li>${leadInHtml(nm[1]+'. '+nm[2])}</li>`);
       i++; continue;
     }
 
     // Pediatric continuation lines in non-table content: keep them visually separated.
     if(/^Pediatric\b/i.test(s) && block && block.type === 'list'){
-      block.items.push(`<li class="sub ped-item">${esc(s)}</li>`);
+      block.items.push(`<li class="ped-item">${leadInHtml(s)}</li>`);
       i++; continue;
     }
 
     // plain line
+    if(block && block.type === 'list' && block.items.length && /^[a-z]/.test(s)){
+      const last = block.items.length - 1;
+      block.items[last] = block.items[last].replace(/<\/li>$/, ' '+esc(s)+'</li>');
+      i++; continue;
+    }
     if(block && block.type !== 'plain') flushAll();
     if(!block) block = {type:'plain', lines:[]};
-    block.lines.push(esc(raw.replace(/\s+$/,'')));
+    block.lines.push(raw.trim());
     i++;
   }
   flushAll();
